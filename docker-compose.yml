@@ -1,0 +1,62 @@
+services:
+  live-transcription-api:
+    container_name: live-transcription-api
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: live-transcription-api:gpu-latest
+    restart: unless-stopped
+
+    # DO NOT use host networking with Traefik
+    # network_mode: host
+
+    ipc: host
+    ulimits:
+      memlock: -1
+      stack: 67108864
+
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./uploads:/app/uploads
+      - ./models:/app/models
+      - ./logs:/app/logs
+
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8010
+      - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:-change-me-session-secret}
+      - MODEL_MANAGER_SECRET=${MODEL_MANAGER_SECRET:-change-me-manager-secret}
+      - DEVICE=auto
+      - DEFAULT_WHISPER_MODEL=small
+
+      - NVIDIA_DISABLE_REQUIRE=1
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+    gpus: all
+
+    entrypoint: ["/bin/bash", "-lc"]
+    command: ["uvicorn app.main:app --host 0.0.0.0 --port 8010"]
+
+    # IMPORTANT: join the SAME network as Traefik
+    networks:
+      - traefik-public
+
+    labels:
+      - "traefik.enable=true"
+
+      - "traefik.http.routers.livetranscription.rule=Host(`your-domain.com`)"
+      - "traefik.http.routers.livetranscription.entrypoints=websecure"
+      - "traefik.http.routers.livetranscription.tls=true"
+      - "traefik.http.routers.livetranscription.tls.certresolver=letsencrypt"
+
+      - "traefik.http.services.livetranscription.loadbalancer.server.port=8010"
+
+      # IMPORTANT: tell Traefik which docker network to use
+      - "traefik.docker.network=traefik-public"
+
+networks:
+  traefik-public:
+    external: true
